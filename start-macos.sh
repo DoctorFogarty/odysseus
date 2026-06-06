@@ -139,6 +139,22 @@ echo "▶ Installing Python packages (first run downloads a few — can take a f
 # Not --quiet: this is the slow step, so show progress (and any real errors).
 "$VENV_PY" -m pip install -r requirements.txt
 
+# MLX serving (Cookbook): on Apple Silicon install mlx-lm so the Cookbook can
+# serve MLX models via `python -m mlx_lm.server` (OpenAI-compatible). It loads
+# models straight from the HuggingFace cache, so "download + serve" just works.
+# Metal-only — skipped on Intel. Non-fatal: a failure here never blocks the app
+# (GGUF via llama.cpp still works).
+if [ "$(uname -m)" = "arm64" ]; then
+  echo "▶ Installing mlx-lm for MLX model serving (Apple Silicon)…"
+  # mlx-lm pulls transformers, which pins tokenizers<=0.23.0. chromadb/fastembed
+  # (installed above) otherwise pull tokenizers 0.23.1, which makes transformers
+  # refuse to import and breaks `mlx_lm.server`. Constrain tokenizers into the
+  # shared range (chromadb >=0.13.2 and fastembed >=0.15 both accept it) so every
+  # package imports cleanly in the one venv.
+  "$VENV_PY" -m pip install --quiet mlx-lm 'tokenizers<0.23' || \
+    echo "  ⚠ Couldn't install mlx-lm right now — MLX serving via Cookbook may be unavailable (GGUF/llama.cpp still works)."
+fi
+
 # chromadb-client (HTTP-only) conflicts with the full chromadb package. If
 # it got installed (e.g., from an older requirements-optional.txt), remove
 # it to prevent ChromaDB from silently failing in HTTP-only mode.

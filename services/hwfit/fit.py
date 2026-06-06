@@ -590,10 +590,12 @@ def rank_models(system, use_case=None, limit=50, search=None, sort="score", quan
 
     for m in models:
         native_q = _native_quant(m)
+        is_mlx = native_q.startswith("mlx-") or "mlx" in (m.get("name") or "").lower()
 
-        # MLX needs the mlx_lm runtime, which Odysseus does not generate serve
-        # commands for. Hide it on every backend, including Metal.
-        if native_q.startswith("mlx-") or "mlx" in (m.get("name") or "").lower():
+        # MLX runs only on Apple Silicon, served via mlx_lm.server or oMLX (both
+        # OpenAI-compatible). There is no MLX runtime on CUDA/ROCm/Windows, so
+        # keep hiding it everywhere except Metal.
+        if is_mlx and not apple_silicon:
             continue
 
         # ROCm support for vLLM/SGLang quantized safetensors is too brittle to
@@ -604,16 +606,16 @@ def rank_models(system, use_case=None, limit=50, search=None, sort="score", quan
         if rocm and is_prequantized(m) and not filter_native:
             continue
 
-        # On Apple Silicon the only serving engines are llama.cpp and Ollama,
-        # both GGUF-only (vLLM/SGLang are CUDA/ROCm and don't run on macOS). So
-        # a model is Metal-servable ONLY if it ships a real GGUF. Drop everything
-        # else — raw safetensors repos (which the catalog still tags with a
-        # default GGUF quant) and vLLM-only AWQ/GPTQ/FP8 builds alike. Without
-        # this the Cookbook recommends models the Mac can't run; on CUDA these
+        # On Apple Silicon the serving engines are llama.cpp/Ollama (GGUF) plus
+        # MLX via mlx_lm.server / oMLX (MLX-native repos). vLLM/SGLang are
+        # CUDA/ROCm and don't run on macOS. So a model is Metal-servable only if
+        # it ships a real GGUF OR is an MLX-native repo. Drop everything else —
+        # raw safetensors repos (which the catalog still tags with a default
+        # GGUF quant) and vLLM-only AWQ/GPTQ/FP8 builds alike. On CUDA these
         # stay visible because vLLM serves safetensors directly.
         #
-        # Consumer AMD (RDNA) is the same story: GGUF via llama.cpp is the
-        # servable path, so a model needs a real GGUF to be recommended.
+        # Consumer AMD (RDNA) is the same story minus MLX: GGUF via llama.cpp is
+        # the servable path, so a model needs a real GGUF to be recommended.
         # Otherwise the Cookbook rates vLLM-only AWQ/GPTQ builds "GOOD" on a
         # Radeon that can't actually serve them.
         #
@@ -621,7 +623,10 @@ def rank_models(system, use_case=None, limit=50, search=None, sort="score", quan
         # which requires GGUF. vLLM/SGLang are explicitly blocked, so AWQ/GPTQ
         # models without a GGUF source are unservable there.
         if (apple_silicon or consumer_amd or is_windows) and not (m.get("is_gguf") or m.get("gguf_sources")):
-            continue
+            # MLX-native repos are servable on Metal even without a GGUF; let
+            # them through. They were already filtered out on non-Metal backends.
+            if not (apple_silicon and is_mlx):
+                continue
 
         # Format filter: AWQ tab -> only AWQ models, FP4 tab -> FP4-family models, etc.
         if filter_native:

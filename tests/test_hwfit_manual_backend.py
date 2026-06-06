@@ -67,19 +67,23 @@ def test_manual_ram_mode_wipes_gpu_and_unified_flag():
     assert "unified_memory" not in s
 
 
-def test_simulated_metal_box_only_recommends_gguf():
-    """End-to-end: a simulated Metal box must rank exactly like a real Mac —
-    only models shipping a servable GGUF (llama.cpp/Ollama) survive. Before
-    'metal' was accepted, this box ranked as CUDA and surfaced safetensors-only
-    repos the Mac can't serve."""
+def test_simulated_metal_box_recommends_gguf_or_mlx():
+    """End-to-end: a simulated Metal box must rank like a real Mac — only models
+    servable on Apple Silicon survive, i.e. a GGUF (llama.cpp/Ollama) OR an
+    MLX-native repo (mlx_lm.server / oMLX). Plain safetensors-only repos the Mac
+    can't serve must still be filtered out."""
     system = _apply_manual_hardware(
         {"backend": "cuda", "available_ram_gb": 32.0, "total_ram_gb": 64.0},
         manual_mode="gpu", manual_vram_gb="48", manual_backend="metal",
     )
     catalog = {m["name"]: m for m in get_models()}
-    unservable = [
-        r["name"] for r in rank_models(system, limit=900)
-        if not (catalog.get(r["name"], {}).get("is_gguf")
-                or catalog.get(r["name"], {}).get("gguf_sources"))
-    ]
-    assert unservable == [], f"{len(unservable)} non-GGUF models on simulated Metal, e.g. {unservable[:3]}"
+    unservable = []
+    for r in rank_models(system, limit=900):
+        meta = catalog.get(r["name"], {})
+        if meta.get("is_gguf") or meta.get("gguf_sources"):
+            continue
+        # MLX-native repos are servable on Metal via mlx_lm.server / oMLX.
+        if "mlx" in (meta.get("name") or "").lower() or str(r.get("quant", "")).startswith("mlx-"):
+            continue
+        unservable.append(r["name"])
+    assert unservable == [], f"{len(unservable)} non-GGUF/non-MLX models on simulated Metal, e.g. {unservable[:3]}"

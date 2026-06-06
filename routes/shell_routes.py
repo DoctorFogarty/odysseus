@@ -912,6 +912,7 @@ def setup_shell_routes() -> APIRouter:
             {"name": "llama_cpp", "pip": "llama-cpp-python[server]", "desc": "Serve GGUF models via llama.cpp", "category": "LLM", "target": "remote"},
             {"name": "sglang", "pip": "sglang[all]", "desc": "Serve HF safetensors models via SGLang", "category": "LLM", "target": "remote"},
             {"name": "vllm", "pip": "vllm", "desc": "High-throughput LLM serving engine", "category": "LLM", "target": "remote"},
+            {"name": "mlx_lm", "pip": "mlx-lm", "desc": "Serve MLX models on Apple Silicon via mlx-lm's OpenAI-compatible server", "category": "LLM", "target": "remote"},
             # ── Image ── editor + diffusion model serving
             {"name": "diffusers", "pip": "diffusers[torch]", "desc": "Image generation pipelines (SD, Flux) with PyTorch", "category": "Image", "target": "remote"},
             {"name": "rembg", "pip": "rembg[gpu]", "desc": "AI background removal for image editor", "category": "Image", "target": "local"},

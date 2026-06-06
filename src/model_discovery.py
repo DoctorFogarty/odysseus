@@ -108,7 +108,7 @@ class ModelDiscovery:
 
         def _append_env_hosts(out: List[str]) -> None:
             """Add hosts (and any custom ports) from provider-specific env vars."""
-            for env_name in ("OLLAMA_BASE_URL", "OLLAMA_URL", "LM_STUDIO_URL"):
+            for env_name in ("OLLAMA_BASE_URL", "OLLAMA_URL", "LM_STUDIO_URL", "OMLX_BASE_URL"):
                 raw = os.getenv(env_name, "").strip()
                 if not raw:
                     continue
@@ -149,7 +149,11 @@ class ModelDiscovery:
         return hosts
 
     def _fingerprint_provider(self, host: str, port: int) -> Optional[str]:
-        """Identify the server software via its native API, independent of port."""
+        """Identify the server software via its native API, independent of port.
+
+        Only called for endpoints that already answered /v1/models, so the extra
+        probe here runs a handful of times per scan, not once per scanned port.
+        """
         try:
             r = httpx.get(f"http://{host}:{port}/api/v1/models", timeout=1.5)
             if r.is_success:
@@ -158,6 +162,14 @@ class ModelDiscovery:
                         and isinstance(models[0], dict)
                         and "key" in models[0] and "architecture" in models[0]):
                     return "lmstudio"
+        except Exception:
+            pass
+        # oMLX (Apple Silicon MLX server) ships an /admin dashboard next to its
+        # OpenAI API; use it as a cheap, best-effort label for the UI.
+        try:
+            r = httpx.get(f"http://{host}:{port}/admin", timeout=1.5)
+            if r.is_success and "omlx" in (r.text or "").lower():
+                return "omlx"
         except Exception:
             pass
         return None

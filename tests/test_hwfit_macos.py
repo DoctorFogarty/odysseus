@@ -35,13 +35,13 @@ def _fake_sysctl(brand="Apple M2 Pro", memsize_gb=32, wired_mb=None):
     return run
 
 
-def test_mlx_models_hidden_on_metal():
-    """MLX-quantized models can't be served by llama.cpp or Ollama (the only
-    Metal-capable engines Odysseus generates), so they must never be recommended
-    on Apple Silicon — even though the catalog tags them as Apple-only."""
-    results = rank_models(_metal_system(), limit=900)
+def test_mlx_models_recommended_on_metal():
+    """MLX-quantized models are servable on Apple Silicon via mlx_lm.server /
+    oMLX (both OpenAI-compatible), so they SHOULD be recommended on Metal —
+    even though they ship no GGUF."""
+    results = rank_models(_metal_system(ram_gb=32), limit=900)
     mlx = [m for m in results if str(m.get("quant", "")).startswith("mlx-")]
-    assert mlx == [], f"MLX models surfaced but cannot be served: {[m['name'] for m in mlx]}"
+    assert mlx, "Expected MLX models to be recommended on Apple Silicon"
 
 
 def _cuda_system():
@@ -57,17 +57,32 @@ def test_mlx_hidden_on_cuda_backend_unchanged():
     assert mlx == []
 
 
-def test_only_gguf_models_recommended_on_metal():
-    """llama.cpp and Ollama (the only Metal engines) need GGUF. Safetensors-only
-    repos — incl. vLLM-only AWQ/GPTQ/FP8 — can't be served on Metal, so every
-    model recommended on Apple Silicon must ship a servable GGUF."""
+def _is_mlx_meta(meta):
+    """Mirror fit.py's is_mlx: an MLX repo always carries 'mlx' in its name."""
+    return "mlx" in (meta.get("name") or "").lower()
+
+
+def test_only_gguf_or_mlx_models_recommended_on_metal():
+    """Metal serving = llama.cpp/Ollama (GGUF) OR mlx_lm.server/oMLX (MLX-native).
+    Everything else — raw safetensors and vLLM-only AWQ/GPTQ/FP8 — can't be
+    served on Metal, so every recommendation must ship a GGUF or be MLX-native."""
     catalog = {m["name"]: m for m in get_models()}
-    unservable = [
-        r["name"] for r in rank_models(_metal_system(), limit=900)
-        if not (catalog.get(r["name"], {}).get("is_gguf")
-                or catalog.get(r["name"], {}).get("gguf_sources"))
-    ]
-    assert unservable == [], f"{len(unservable)} non-GGUF models on Metal, e.g. {unservable[:3]}"
+    unservable = []
+    for r in rank_models(_metal_system(), limit=900):
+        meta = catalog.get(r["name"], {})
+        if meta.get("is_gguf") or meta.get("gguf_sources"):
+            continue
+        if _is_mlx_meta(meta) or str(r.get("quant", "")).startswith("mlx-"):
+            continue
+        unservable.append(r["name"])
+    assert unservable == [], f"{len(unservable)} non-GGUF/non-MLX models on Metal, e.g. {unservable[:3]}"
+
+
+def test_non_gguf_non_mlx_safetensors_filtered_on_metal():
+    """A plain safetensors repo with no GGUF and no MLX build stays filtered on
+    Metal — the Metal counterpart of test_safetensors_models_still_recommended_on_cuda."""
+    names = {r["name"] for r in rank_models(_metal_system(), limit=900)}
+    assert "microsoft/Phi-mini-MoE-instruct" not in names
 
 
 def test_qwen_catalog_entries_point_at_verified_gguf_repos():

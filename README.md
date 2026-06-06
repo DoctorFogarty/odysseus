@@ -254,8 +254,16 @@ docker compose logs odysseus | grep -E 'ChromaDB|MemoryVectorStore|DEGRADED'
 
 **macOS details.** `start-macos.sh` installs Homebrew deps, creates the venv,
 runs setup, and starts uvicorn on port `7860` because AirPlay often holds
-`7000`. It uses llama.cpp/Ollama for Metal. vLLM/SGLang are CUDA/ROCm-only and
-do not run on macOS. MLX-only models are not served by Odysseus.
+`7000`. For Metal it serves GGUF via llama.cpp/Ollama and MLX via mlx-lm; the
+script installs `mlx-lm` on Apple Silicon so the Cookbook can download and serve
+MLX models (`python -m mlx_lm.server`, loaded from the HuggingFace cache).
+vLLM/SGLang are CUDA/ROCm-only and do not run on macOS.
+
+**oMLX (optional).** [oMLX](https://github.com/jundot/omlx) is a separate
+multi-model MLX server. Run it yourself (`omlx start`); it exposes an
+OpenAI-compatible API at `http://127.0.0.1:8000/v1` that Odysseus auto-discovers
+(port 8000 is in the default scan range). Set `OMLX_BASE_URL` only for a
+non-default port or a remote/Docker host.
 
 </details>
 

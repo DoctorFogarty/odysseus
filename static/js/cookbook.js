@@ -264,6 +264,11 @@ export function _detectBackend(model) {
   const isAppleSilicon = ['metal', 'mps', 'apple'].includes(sysBackend);
   const _nm = `${model.repo_id || ''} ${model.path || ''} ${model.name || ''}`.toLowerCase();
   if (/\bmlx\b|mlx-|_mlx/i.test(_nm) || q.startsWith('MLX')) {
+    // MLX runs only on Apple Silicon, served via mlx-lm's OpenAI-compatible
+    // server (or oMLX). Everywhere else there is no MLX runtime.
+    if (isAppleSilicon) {
+      return { backend: 'mlxlm', label: 'MLX (mlx-lm)' };
+    }
     return { backend: 'unsupported', label: 'Unsupported' };
   }
   const isAwqLike = /^AWQ|^GPTQ|^NVFP4/.test(q) || ['FP8', 'FP4', 'MXFP4', 'NF4', 'INT4', 'INT8', 'W4A16', 'W8A8', 'W8A16'].includes(q) || /\b(awq|gptq|fp8|fp4|nvfp4|mxfp4|nf4|int4|int8|w4a16|w8a8|w8a16)\b/i.test(_nm);
@@ -494,6 +499,14 @@ export function _buildServeCmd(f, modelName, backend) {
     const bindHost = _envState.remoteHost ? '0.0.0.0' : '127.0.0.1';
     const hostEnv = ollamaPort !== '11434' ? `OLLAMA_HOST=${bindHost}:${ollamaPort} ` : '';
     cmd = `${hostEnv}ollama serve`;
+  } else if (backend === 'mlxlm') {
+    // MLX via mlx-lm's OpenAI-compatible server (Apple Silicon only). mlx_lm
+    // resolves the HF repo id and loads from ~/.cache/huggingface — the same
+    // cache Cookbook downloads into — so no GGUF/model-dir glue is needed.
+    // `python3 -m mlx_lm server` (subcommand form) is the non-deprecated
+    // invocation and keeps python3 as the allowlisted leading token.
+    cmd += `python3 -m mlx_lm server --model ${modelName} --host 0.0.0.0 --port ${f.port || '8080'}`;
+    if (f.trust_remote) cmd += ' --trust-remote-code';
   } else if (backend === 'diffusers') {
     const gpuStr = f.gpus?.trim();
     if (gpuStr) cmd += `CUDA_VISIBLE_DEVICES=${gpuStr} `;
@@ -1630,6 +1643,7 @@ function _renderRecipes() {
   html += '<select class="cookbook-field-input hwfit-engine" id="hwfit-engine" style="height:28px;" title="Filter by serving engine">';
   html += '<option value="">Engine</option>';
   html += '<option value="llamacpp">llama.cpp</option>';
+  html += '<option value="mlxlm">MLX (mlx-lm)</option>';
   html += '<option value="vllm">vLLM</option>';
   html += '<option value="sglang">SGLang</option>';
   html += '</select>';
